@@ -15,6 +15,147 @@ static NativePane picture(std::uintptr_t id,const char* path,std::uint64_t time=
 }
 int main(){try {
     {
+    auto backdrop=picture(18000,"Null_back/back_startsetting");
+    backdrop.root=1999;backdrop.texture="back_startsetting";
+    auto prompt=picture(18001,"Null_naiyou_all/TextBox_info");
+    prompt.text=L"Choose the language for displayed text.";
+    auto footer=picture(18002,"Null_caption_all/Null_caption_01/TextBox_01");
+    footer.owner=1001;footer.text=L"D-pad up or down Select A Next";
+    std::vector<NativePane> panes={backdrop,prompt,footer};
+    const std::string choices="Null_naiyou_all/Null_choise_all/Null_koumoku_";
+    const std::string confirmChoices="Null_naiyou_all/Null_confirm/Null_confirm_couror/Null_koumoku_";
+    const int languages[]={10,11,12,13,14,15,20,16};
+    for(int i=0;i<8;++i) {
+        const auto slot="0"+std::to_string(i);
+        auto row=picture(18010+i,(choices+slot+"/txt_setting_gengo_"+slot).c_str());
+        row.texture="txt_setting_gengo_"+std::to_string(languages[i]);panes.push_back(row);
+    }
+    auto cursor=picture(18020,(choices+"01/Null_corsor_01/base_cursor_01").c_str());
+    cursor.texture="base_cursor";panes.push_back(cursor);
+    Reader setup;
+    const auto entry=setup.Update(BuildScreen(panes));
+    require(entry.find(prompt.text)!=std::wstring::npos&&entry.find(L"Selected English")!=std::wstring::npos&&
+        entry.find(footer.text)!=std::wstring::npos,"First-run text language must read the prompt, current image label and native controls");
+    require(setup.ReadScreen().find(L"Japanese. English. French. Italian. German. Spanish. Traditional Chinese. Korean")!=std::wstring::npos,
+        "Read Screen must enumerate the rendered languages in on-screen order");
+    panes.back().path=choices+"02/Null_corsor_02/base_cursor_02";panes.back().name="base_cursor_02";
+    require(setup.Update(BuildScreen(panes))==L"French","Changing the text language must speak the highlighted choice");
+    panes.back().owner=1100;
+    require(setup.Update(BuildScreen(panes))==L"Selection unavailable"&&setup.Repeat()!=L"French",
+        "A cursor from a different layout must not establish first-run focus");
+    panes.resize(5);
+    panes[1].text=L"Choose the language for voiced audio.";
+    panes[2].text+=L" B Return";panes.push_back(cursor);
+    const auto voiceEntry=setup.Update(BuildScreen(panes));
+    require(voiceEntry.find(panes[1].text)!=std::wstring::npos&&voiceEntry.find(L"Selected English")!=std::wstring::npos&&
+        voiceEntry.find(L"B Return")!=std::wstring::npos&&setup.ReadScreen().find(L"French")==std::wstring::npos,
+        "Voice language must announce its new prompt, two current choices and Return control on the same reused layout");
+
+    auto question=picture(18030,"Null_naiyou_all/Null_confirm/base_confirm_kakunin/TextBox_confirm_kakunin");
+    question.text=L"Start the game with the above settings?";
+    panes={backdrop,footer,question};
+    const std::string settings="Null_naiyou_all/Null_confirm/Null_confirm_naiyou/";
+    auto textLabel=picture(18031,(settings+"TextBox_confirm_gengo").c_str());textLabel.text=L"Text Language";
+    auto textValue=picture(18032,(settings+"txt_confirm_gengo").c_str());textValue.texture="txt_setting_gengo_11";
+    auto voiceLabel=picture(18033,(settings+"TextBox_confirm_voice").c_str());voiceLabel.text=L"Voiced Audio Language";
+    auto voiceValue=picture(18034,(settings+"txt_confirm_voice").c_str());voiceValue.texture="txt_setting_gengo_10";
+    auto yes=picture(18035,(confirmChoices+"08/TextBox_choise_08").c_str());yes.text=L"Yes";
+    auto no=picture(18036,(confirmChoices+"09/TextBox_choise_09").c_str());no.text=L"No";
+    auto confirmCursor=picture(18037,(confirmChoices+"09/Null_corsor_09/base_cursor_09").c_str());confirmCursor.texture="base_cursor";
+    panes.insert(panes.end(),{textLabel,textValue,voiceLabel,voiceValue,yes,no,confirmCursor});
+    const auto confirm=setup.Update(BuildScreen(panes));
+    require(confirm.find(question.text)!=std::wstring::npos&&confirm.find(L"Text Language. English. Voiced Audio Language. Japanese. Yes. No")!=std::wstring::npos&&
+        confirm.find(L"Selected No")!=std::wstring::npos,"The final setup check must pair each native label with its rendered value and read the selected action");
+    panes.back().path=confirmChoices+"08/Null_corsor_08/base_cursor_08";panes.back().name="base_cursor_08";
+    require(setup.Update(BuildScreen(panes))==L"Yes","The first-run confirmation cursor must announce Yes independently of the settings summary");
+    panes[6].root=7777;
+    setup.Update(BuildScreen(panes));
+    require(setup.ReadScreen().find(L"Japanese")==std::wstring::npos,"A detached voice-language image must not be assigned to the confirmation");
+
+    prompt.text=L"The icon below displays when the game is saving your data. Please do not quit the application while data is being saved.";
+    footer.text=L"A Next";panes={backdrop,prompt,footer};
+    require(setup.Update(BuildScreen(panes)).find(prompt.text)!=std::wstring::npos,"The first-run autosave notice must be read");
+    panes.pop_back();
+    require(setup.Update(BuildScreen(panes)).empty(),"The autosave notice must not repeat when its Next control goes away");
+    auto saveBody=picture(18040,"all/Txt_only/TextBox_9line");
+    saveBody.owner=1500;saveBody.textPane=true;saveBody.opaqueAncestors=true;saveBody.text=L"New user data created.";
+    NativeDialogReceipt saveDialog;
+    saveDialog.pointer=18041;saveDialog.owner=saveBody.owner;saveDialog.body=saveBody.pointer;
+    saveDialog.epoch=1;saveDialog.state=1;saveDialog.kind=0;saveDialog.phase=0xD;saveDialog.timed=0;
+    saveDialog.submitted=true;saveDialog.fresh=true;
+    panes.push_back(saveBody);
+    require(setup.Update(BuildScreen(panes,{},saveDialog))==L"Message. New user data created.",
+        "The first-run save notice has a visible body before the normal dialog input-ready phase");
+    const auto saveNotice=BuildScreen(panes,{},saveDialog);
+    Reader transient;
+    require(transient.Observe(saveNotice,100)==L"Message. New user data created.",
+        "A fully identified, short-lived save notice must speak on the first visible observation");
+    panes.back().alpha=0;
+    require(BuildScreen(panes,{},saveDialog).items.empty(),"The timed save message must wait until the text is visible");
+    panes.back().alpha=255;panes.erase(panes.begin());
+    require(BuildScreen(panes,{},saveDialog).items.empty(),"Outside first run the normal common-dialog opening gate must still apply");
+    }
+    {
+    auto header=picture(18101,"header/hdr_txt");header.texture="hdr_txt_summon_sele";
+    auto ring=picture(18102,"Null_smn_square/Null_smn_square_01/Null_ring_a_loop/summon_ring_a");ring.texture="ring_first_a";
+    auto instructions=picture(18103,"message_window/mes_win_a/fnt_mes");
+    instructions.text=L"Select a summonstone and be granted your first summon.";
+    auto footer=picture(18104,"Null_caption_all/Null_caption_01/TextBox_01");footer.text=L"A Confirm";
+    auto stone=picture(18105,"Null_icon/Null_icon_01/Null_icon_smn_stone/none_stone_a");stone.texture="summon_lock_none";
+    auto nextStone=stone;nextStone.pointer++;nextStone.owner++;
+    auto preview=picture(18107,"Null_A13_summon/Null_info1/info_base/fnt_sumn_name_L");preview.texture="fnt_sumn_name_L_bah";
+    Reader firstSummon;
+    require(firstSummon.Update(BuildScreen({header,ring,instructions,footer,stone,nextStone,preview}))==
+        L"Summon Selection. Select a summonstone and be granted your first summon. 2 summonstones. A Confirm",
+        "First summonstone selection must announce the native instructions and count without exposing hidden identities");
+    std::vector<NativePane> stoneRow={header,ring,instructions,footer};
+    for(int i:{6,0,3,1,2,5,4}) {
+        auto rendered=stone;
+        rendered.pointer=18120+i;rendered.owner=1100+i;
+        rendered.firstSummonStone=SummonStoneGeometry{static_cast<float>(i-3)*133.333f,i==0?1.0f:0.75f};
+        stoneRow.push_back(rendered);
+    }
+    require(firstSummon.Update(BuildScreen(stoneRow)).find(L"Summonstone 1 of 7")!=std::wstring::npos,
+        "The enlarged stone must be identified by its visible horizontal position");
+    stoneRow[5].firstSummonStone->scale=0.75f;
+    stoneRow[7].firstSummonStone->scale=1;
+    require(firstSummon.Update(BuildScreen(stoneRow))==L"Summonstone 2 of 7",
+        "Moving the visible highlight must announce the newly enlarged stone");
+    stoneRow[5].firstSummonStone->scale=1;
+    firstSummon.Update(BuildScreen(stoneRow));
+    require(firstSummon.Repeat().find(L"Summonstone 2 of 7")==std::wstring::npos,
+        "Two enlarged stones must not preserve a stale focus during animation");
+    auto plate=picture(18108,"Null_A13_summon/Null_info1/info_base");plate.texture="plate_first";
+    auto name=picture(18109,"Null_A13_summon/text_back/TextBox_info");name.text=L"Bahamut";
+    auto description=picture(18110,"Null_A13_summon/Null_info2/TextBox_summon_info");description.text=L"Charge Speed: Slow";
+    auto obtained=instructions;obtained.text=L"You obtained Bahamut's summonstone!";
+    auto effect=picture(18111,"Null_A13_summon/Null_info2/kouka_head_base_01/fnt_head_before");effect.texture="fnt_head_before";
+    auto effectText=picture(18112,"Null_A13_summon/Null_info2/kouka_base_b/TextBox_kouka1_a");effectText.text=L"Frenzied Bellow";
+    require(firstSummon.Update(BuildScreen({plate,name,obtained,description,effect,effectText,footer}))==
+        L"First summon. Bahamut. You obtained Bahamut's summonstone! Charge Speed: Slow. Pre-Summoning. Frenzied Bellow. A Confirm",
+        "The separate first-summon reward must announce the rendered name, reward, effects and control");
+    }
+    {
+    auto mode=picture(18200,"header/hdr_txt");mode.texture="hdr_txt_mode_sele";mode.owner=1200;
+    auto category=picture(18201,"Null_window_all/window_base_00/TextBox_category");category.text=L"Player Name";
+    auto title=picture(18202,"Null_window_all/TextBox_misson_title");title.text=L"Outline";
+    auto body=picture(18203,"Null_window_all/TextBox_sentence_outgame");body.text=L"Player names appear in battle.";
+    auto page=picture(18204,"Null_window_all/TextBox_slash/TextBox_elements");page.text=L"1";
+    auto count=picture(18205,"Null_window_all/TextBox_slash/TextBox_denominator");count.text=L"3";
+    auto caption=picture(18206,"Null_window_all/TextBox_caption");caption.text=L"B Return";
+    std::vector<NativePane> intro={mode,category,title,body,page,count,caption};
+    Reader guide;
+    require(guide.Update(BuildScreen(intro))==L"Player Name. Outline. Page 1 of 3. Player names appear in battle. B Return. Next page",
+        "The first-start Player Name guide must read its visible page without a System Tutorial controller");
+    intro[2].text=L"How To";intro[3].text=L"Open Customize from mode selection.";intro[4].text=L"2";
+    require(guide.Update(BuildScreen(intro))==L"Player Name. How To. Page 2 of 3. Open Customize from mode selection. B Return. Previous page. Next page",
+        "Changing the Player Name guide must read the new page on the reused layout");
+    intro[3].root++;
+    require(BuildScreen(intro).items.empty(),"A foreign explanation must not be paired with the Player Name page count");
+    intro[3].root--;intro.erase(intro.begin());
+    require(BuildScreen(intro).help==L"Tutorial page unavailable","Other instruction windows must still require the normal controller receipt");
+    }
+    {
     auto unrelatedBody=picture(17000,"all/win_01/TextBox");unrelatedBody.text=L"Unsubmitted message";
     auto unrelatedFrame=picture(17001,"Null_window/black_window_base");
     require(!BuildScreen({unrelatedBody,unrelatedFrame}).modal,

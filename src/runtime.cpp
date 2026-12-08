@@ -23,7 +23,7 @@ DWORD WINAPI RuntimeMain(void*) {
         wchar_t imagePath[32768]{};GetModuleFileNameW(nullptr,imagePath,_countof(imagePath));
         if(_wcsicmp(std::filesystem::path(imagePath).filename().c_str(),L"dffnt.exe")!=0)return 0;
         auto dir=GameDirectory();OpenLog();
-        Log(L"Bravery's Vision 0.1.0 Beta startup; process="+std::to_wstring(GetCurrentProcessId()));
+        Log(L"Bravery's Vision 0.1.1 Beta startup; process="+std::to_wstring(GetCurrentProcessId()));
         if(!ExecutableMatches(dir/L"dffnt.exe","22a01b595b550e54cc04566f28e2e616a32d26e4590335bda039bb3342cd02f4"))throw std::runtime_error("Unsupported game executable. Hooks were not installed.");
         if(!ExecutableMatches(dir/L"Accessibility/prism.dll","3b02d1d9b2d44066604be1a6acf751c8c3c7f109c19035646aab21542083b02f"))throw std::runtime_error("The expected x64 Prism DLL is missing or differs from the supplied version.");
         com=SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED));

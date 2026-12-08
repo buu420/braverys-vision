@@ -1,11 +1,11 @@
 # Bravery's Vision
 
-Bravery's Vision adds screen-reader speech and combat audio cues to **DISSIDIA FINAL FANTASY NT**. This first public beta supports **64-bit Windows, English game text, and Steam Free Edition build 4740933** (Steam app 921590).
+Bravery's Vision adds screen-reader speech and combat audio cues to **DISSIDIA FINAL FANTASY NT**. The beta supports **64-bit Windows, English game text, and Steam Free Edition build 4740933** (Steam app 921590).
 
 ## Install
 
-- **Amethyst Accessibility Mod Manager.** Refresh the Buu420 source, select **DISSIDIA FINAL FANTASY NT Free Edition**, and install **Bravery's Vision 0.1.0** from the Beta channel. The install check verifies the game build and the existing DirectInput loader. [Buu420 catalog](https://github.com/buu420/buu-s-mods)
-- **Manual download.** Download **BraverysVision-0.1.0-Windows.zip**, extract it outside the game folder, and follow **Start Here.txt**. Both packages contain Prism, OpenAL Soft and the wall-run sound. [Downloads](https://github.com/buu420/braverys-vision/releases/tag/v0.1.0)
+- **Amethyst Accessibility Mod Manager.** Refresh the Buu420 source, select **DISSIDIA FINAL FANTASY NT Free Edition**, and install **Bravery's Vision 0.1.1** from the Beta channel. The install check verifies the game build and the existing DirectInput loader. [Buu420 catalog](https://github.com/buu420/buu-s-mods)
+- **Manual download.** Download **BraverysVision-0.1.1-Windows.zip**, extract it outside the game folder, and follow **Start Here.txt**. Both packages contain Prism, OpenAL Soft and the wall-run sound. [Downloads](https://github.com/buu420/braverys-vision/releases/tag/v0.1.1)
 
 Start your screen reader before launching the game with Steam. Navigate with the game's own keyboard or controller bindings.
 
@@ -25,6 +25,8 @@ The reader announces supported menu selections, dialogs, tutorials, battle setup
 To adjust the cues, open **Options → Accessibility**. Use Previous Tab from Display or Next Tab from Language. Use Up and Down to select **Target Beacon Volume** or **Wall-Run Cue Volume**, then Left and Right to change it. Changes apply immediately and save independently. Zero mutes that cue.
 
 ## Beta coverage
+
+First launch reads the text and voice language choices, the settings confirmation, and the save notices. The first Start sequence reads the highlighted summonstone, its revealed summon and effects, and the three Player Name pages.
 
 The menus exercised in the background audit included startup, Options, the Missions overlay, Sparring rules, stage and summon selection, the final Briefing, and Sparring Pause. The reader also announced the Gauntlet Basic trial. Vaan's two HP attacks are read as their names appear on the Briefing card. Tutorials and combat status have additional targeted coverage from earlier builds.
 

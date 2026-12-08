@@ -62,5 +62,5 @@ if(-not(Test-Path -LiteralPath $readerSettings)){Copy-Item -LiteralPath (Join-Pa
 $readerClimbSettings=Join-Path $readerPayload 'climb.ini'
 if(-not(Test-Path -LiteralPath $readerClimbSettings)){Copy-Item -LiteralPath (Join-Path $readerRepo 'docs\climb.ini') -Destination $readerClimbSettings}
 Copy-Item -LiteralPath $readerSource -Destination $readerDll -Force
-[ordered]@{mod_id='dissidia.nt.prism';version='0.1.0';proxy_sha256=(Get-FileHash -LiteralPath $readerDll).Hash;prism_sha256=(Get-FileHash -LiteralPath $readerPrism).Hash;game_sha256=(Get-FileHash -LiteralPath $readerGameExe).Hash;openal_version='1.25.2';openal_sha256=(Get-FileHash -LiteralPath $readerOpenAlTarget).Hash;climb_sound_sha256=(Get-FileHash -LiteralPath $readerClimbTarget).Hash} | ConvertTo-Json | Set-Content -LiteralPath $readerManifest -Encoding utf8
+[ordered]@{mod_id='dissidia.nt.prism';version='0.1.1';proxy_sha256=(Get-FileHash -LiteralPath $readerDll).Hash;prism_sha256=(Get-FileHash -LiteralPath $readerPrism).Hash;game_sha256=(Get-FileHash -LiteralPath $readerGameExe).Hash;openal_version='1.25.2';openal_sha256=(Get-FileHash -LiteralPath $readerOpenAlTarget).Hash;climb_sound_sha256=(Get-FileHash -LiteralPath $readerClimbTarget).Hash} | ConvertTo-Json | Set-Content -LiteralPath $readerManifest -Encoding utf8
 Write-Output "Deployed Bravery's Vision to $readerGame"

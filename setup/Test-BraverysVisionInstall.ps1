@@ -26,7 +26,7 @@ if (Get-Process -Name dffnt -ErrorAction SilentlyContinue | Where-Object { $_.Pa
 }
 if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or
     (Get-Sha256 $exe) -ne '22A01B595B550E54CC04566F28E2E616A32D26E4590335BDA039BB3342CD02F4') {
-    throw "Bravery's Vision 0.1.0 requires the Windows Steam Free Edition build 4740933. Choose the folder containing its dffnt.exe."
+    throw "Bravery's Vision 0.1.1 requires the Windows Steam Free Edition build 4740933. Choose the folder containing its dffnt.exe."
 }
 if (Test-Path -LiteralPath (Join-Path $game 'Accessibility\Disabled\dinput8.dll')) {
     throw "Re-enable the existing Bravery's Vision loader before updating it."

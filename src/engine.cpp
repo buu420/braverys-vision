@@ -1513,6 +1513,18 @@ static void Observe(std::uintptr_t pane,bool textPane,void* context)noexcept {
         }
         if(textPane)value.text=ReadWide(Read<std::uintptr_t>(pane+0x168));
         else value.texture=PictureTexture(pane,value.owner);
+        if(collectingFrame&&!textPane&&value.alpha==255&&value.path==firstSummonStonePath&&
+            value.texture=="summon_lock_none"&&OpaqueHierarchy(pane)) {
+            const auto transform=Read<std::uintptr_t>(pane+0xD0);
+            std::array<float,16> matrix{};
+            // Use the composed picture matrix, as with the visible radar.
+            if(transform&&SafeCopy(transform,matrix.data(),sizeof(matrix))&&
+                matrix[3]==0&&matrix[7]==0&&matrix[11]==0&&matrix[15]==1) {
+                const auto sx=std::hypot(matrix[0],matrix[1]),sy=std::hypot(matrix[4],matrix[5]);
+                if(sx>0&&sx<=4&&std::abs(sx-sy)<0.01f&&std::abs(matrix[12])<=8192)
+                    value.firstSummonStone=SummonStoneGeometry{matrix[12],sx};
+            }
+        }
         if(collectingFrame&&frameNormalPause.owner&&value.owner==frameNormalPause.owner) {
             const auto current=ReadNormalPause();
             if(current.mode==frameNormalPause.mode&&current.owner==frameNormalPause.owner) {

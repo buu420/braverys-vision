@@ -6,6 +6,8 @@
 #include <vector>
 namespace a11y {
 struct DisplayedBinding {std::uintptr_t pointer=0;std::wstring text;bool known=false;};
+struct SummonStoneGeometry {float x=0,scale=0;};
+inline constexpr char firstSummonStonePath[]="Null_icon/Null_icon_01/Null_icon_smn_stone/none_stone_a";
 struct NativePane {
     std::uintptr_t pointer=0,root=0,owner=0,context=0,vtable=0;
     std::string name,path,texture;
@@ -91,6 +93,8 @@ struct NativePane {
     // Captured at draw time for common-dialog panes: every ancestor is
     // visible and opaque. Leaf alpha is checked separately by the mapper.
     bool opaqueAncestors=false;
+    // Completed first-summon picture geometry supplies its visible highlight.
+    std::optional<SummonStoneGeometry> firstSummonStone;
     // Completed draw evidence for the rootless Tutorial Briefing variant.
     bool briefingOpaque=false;
     std::uint32_t flags=0;

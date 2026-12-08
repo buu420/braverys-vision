@@ -42,7 +42,8 @@ std::wstring Reader::Observe(const ScreenSnapshot& snapshot,std::uint64_t now) {
     // Native panels acquire rows, cursors and captions over several frames.
     // Brief partial frames should not interrupt the complete announcement.
     const bool entering=current_.id!=candidate_.id||current_.title!=candidate_.title||current_.modal!=candidate_.modal;
-    const auto settle=entering?std::clamp(candidate_.initialSettleMs,160u,5000u):160u;
+    // An exact, short-lived native notification can opt out of entry settling.
+    const auto settle=entering?std::min(candidate_.initialSettleMs,5000u):160u;
     // Busy shared captions must not postpone entry forever. At the deadline,
     // announce the latest actual contents; subsequent cards still use deltas.
     if(now-candidateSince_<settle&&(!entering||now-candidateEntrySince_<10000))return {};

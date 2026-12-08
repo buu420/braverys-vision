@@ -79,6 +79,110 @@ ScreenSnapshot StartupLogo(const std::vector<NativePane>& panes) {
     }
     ScreenSnapshot screen;if(best){screen.id=best->pointer;screen.title=label;}return screen;
 }
+struct LanguageLabel {const char* texture;const wchar_t* native;const wchar_t* english;};
+constexpr LanguageLabel languageLabels[]={
+    {"txt_setting_gengo_10",L"日本語",L"Japanese"},{"txt_setting_gengo_11",L"English",L"English"},
+    {"txt_setting_gengo_12",L"Français",L"French"},{"txt_setting_gengo_13",L"Italiano",L"Italian"},
+    {"txt_setting_gengo_14",L"Deutsch",L"German"},{"txt_setting_gengo_15",L"Español",L"Spanish"},
+    {"txt_setting_gengo_16",L"한국어",L"Korean"},{"txt_setting_gengo_19",L"日本語. 簡",L"Japanese. 簡"},
+    {"txt_setting_gengo_20",L"繁體中文",L"Traditional Chinese"}
+};
+const LanguageLabel* DisplayedLanguage(const NativePane& pane) {
+    for(const auto& label:languageLabels)if(pane.texture==label.texture)return &label;
+    return nullptr;
+}
+const NativePane* FirstRunBackdrop(const std::vector<NativePane>& panes) {
+    const NativePane* backdrop=nullptr;
+    for(const auto& p:panes)if(p.alpha&&p.owner&&p.path=="Null_back/back_startsetting"&&p.texture=="back_startsetting") {
+        if(backdrop)return nullptr;
+        backdrop=&p;
+    }
+    return backdrop;
+}
+void ReadFirstRunSaveNotice(const std::vector<NativePane>& panes,const NativeDialogReceipt& dialog,ScreenSnapshot& screen) {
+    // This first-run notification is timed. Its CCommonDialog stays in the
+    // opening state while its own exact body becomes visible and then closes.
+    if(dialog.state!=1||dialog.kind!=0||dialog.phase!=0xD||dialog.timed!=0||
+        !dialog.fresh||!dialog.epoch||!dialog.body||!FirstRunBackdrop(panes))return;
+    for(const auto& p:panes)if(p.pointer==dialog.body&&p.owner==dialog.owner&&p.textPane&&p.alpha&&
+        p.opaqueAncestors&&!(p.flags&0x40)&&p.path=="all/Txt_only/TextBox_9line"&&p.text==L"New user data created.") {
+        screen.title=L"Message";
+        screen.help=p.text;
+        screen.initialSettleMs=0;
+        screen.items.push_back({p.pointer,p.text,true,false});
+        break;
+    }
+}
+ScreenSnapshot FirstRunSetupScreen(const std::vector<NativePane>& panes) {
+    const auto* backdrop=FirstRunBackdrop(panes);
+    if(!backdrop)return {};
+
+    const NativePane* question=nullptr,*instructions=nullptr;
+    for(const auto& p:panes)if(p.alpha&&p.owner==backdrop->owner&&p.context==backdrop->context&&p.root&&!p.text.empty()) {
+        if(p.path=="Null_naiyou_all/Null_confirm/base_confirm_kakunin/TextBox_confirm_kakunin")question=&p;
+        if(p.path=="Null_naiyou_all/TextBox_info")instructions=&p;
+    }
+    const auto* prompt=question?question:instructions;
+    if(!prompt)return {};
+    const auto find=[&](const std::string& path)->const NativePane* {
+        for(const auto& p:panes)if(p.alpha&&p.owner==prompt->owner&&p.root==prompt->root&&
+            p.context==prompt->context&&p.path==path)return &p;
+        return nullptr;
+    };
+
+    ScreenSnapshot screen;
+    screen.id=prompt->pointer;
+    screen.title=prompt->text;
+    screen.help=prompt->text;
+    screen.modal=true;
+    screen.initialSettleMs=320;
+    if(question) {
+        const std::string values="Null_naiyou_all/Null_confirm/Null_confirm_naiyou/";
+        for(const char* setting:{"gengo","voice"}) {
+            const auto* label=find(values+"TextBox_confirm_"+setting);
+            if(!label||label->text.empty())continue;
+            const auto* image=find(values+"txt_confirm_"+setting);
+            const auto* language=image?DisplayedLanguage(*image):nullptr;
+            std::wstring words=label->text;
+            AddHelp(words,language?language->english:L"Language unavailable");
+            screen.items.push_back({label->pointer,std::move(words),true,false});
+        }
+    }
+
+    const std::string choices=question?"Null_naiyou_all/Null_confirm/Null_confirm_couror/Null_koumoku_":
+        "Null_naiyou_all/Null_choise_all/Null_koumoku_";
+    const auto firstChoice=screen.items.size();
+    std::size_t focus=0;
+    unsigned cursors=0;
+    for(int i=question?8:0;i<(question?10:8);++i) {
+        const auto slot="0"+std::to_string(i);
+        const auto rowPath=choices+slot+"/";
+        const auto* row=find(rowPath+(question?"TextBox_choise_":"txt_setting_gengo_")+slot);
+        if(!row)continue;
+        const auto* language=question?nullptr:DisplayedLanguage(*row);
+        auto words=question?row->text:std::wstring(language?language->english:L"Language unavailable");
+        if(words.empty())continue;
+
+        // The cursor frame is drawn on the active row even while the hand animates.
+        const auto cursorPath=rowPath+"Null_corsor_"+slot+"/";
+        const auto* base=find(cursorPath+"base_cursor_"+slot);
+        const auto* top=find(cursorPath+"cursor_top_"+slot);
+        if((base&&base->texture=="base_cursor")||(top&&top->texture=="cursor_top")) {
+            focus=screen.items.size();
+            ++cursors;
+        }
+        // Read Screen can retrieve the language list in display order. The
+        // automatic prompt reads the current choice and the native controls.
+        screen.items.push_back({row->pointer,std::move(words),true,false,false,false,!question});
+    }
+    if(cursors==1)screen.items[focus].focused=true;
+    else if(screen.items.size()!=firstChoice||question)
+        screen.items.push_back({prompt->pointer,L"Selection unavailable",true,true});
+    screen=WithControls(panes,std::move(screen),true);
+    // The autosave text stays painted behind the timed save confirmation.
+    if(screen.items.empty()) {screen.title.clear();screen.help.clear();}
+    return screen;
+}
 int ModeIndex(const NativePane& pane,bool& selected) {
     bool carousel=pane.path=="Null_ALL/Null_anime/txt_mode_dummy";
     if(!carousel) {
@@ -198,6 +302,47 @@ int TutorialPageNumber(const NativePane* p) {
     if(!p)return -1;const auto text=CleanText(p->text);
     if(text.empty()||text.size()>3)return -1;
     int value=0;for(auto c:text){if(c<L'0'||c>L'9')return -1;value=value*10+(c-L'0');}return value;
+}
+ScreenSnapshot FirstRunPlayerNameScreen(const std::vector<NativePane>& panes) {
+    // On first Start the mode menu itself opens a C03 Player Name window.
+    // This window has no System or Combat Tutorial controller receipt.
+    if(!std::any_of(panes.begin(),panes.end(),[](const auto& p) {
+        return p.alpha&&p.path=="header/hdr_txt"&&p.texture=="hdr_txt_mode_sele";
+    }))return {};
+    const NativePane* category=nullptr;
+    for(const auto& p:panes)if(p.alpha&&p.owner&&p.root&&p.path=="Null_window_all/window_base_00/TextBox_category"&&
+        p.text==L"Player Name") {
+        if(category)return {};
+        category=&p;
+    }
+    if(!category)return {};
+    ScreenSnapshot screen;screen.id=category->owner;screen.modal=true;screen.initialSettleMs=240;
+    const auto find=[&](const char* path)->const NativePane* {
+        for(const auto& p:panes)if(p.alpha==255&&p.owner==category->owner&&p.root==category->root&&
+            p.context==category->context&&p.path==path)return &p;
+        return nullptr;
+    };
+    const auto* title=find("Null_window_all/TextBox_misson_title");
+    const auto* body=find("Null_window_all/TextBox_sentence_outgame");
+    const auto* number=find("Null_window_all/TextBox_slash/TextBox_elements");
+    const int page=TutorialPageNumber(number);
+    const int count=TutorialPageNumber(find("Null_window_all/TextBox_slash/TextBox_denominator"));
+    if(category->alpha!=255||!title||title->text.empty()||!body||body->text.empty()||page<1||page>count||count!=3)return screen;
+
+    screen.id+=static_cast<std::uintptr_t>(page);
+    screen.title=category->text;
+    screen.items.push_back({title->pointer,title->text,true,false});
+    screen.items.push_back({number->pointer,L"Page "+std::to_wstring(page)+L" of "+std::to_wstring(count),true,false});
+    screen.items.push_back({body->pointer,body->text,true,false});
+    screen.help=body->text;
+    if(const auto* caption=find("Null_window_all/TextBox_caption");caption&&!caption->text.empty()) {
+        screen.items.push_back({caption->pointer,caption->text,true,false});
+        AddHelp(screen.help,caption->text);
+    }
+    // The native writer updates the arrows with the displayed page bounds.
+    if(page>1) {screen.items.push_back({screen.id+6,L"Previous page",true,false});AddHelp(screen.help,L"Previous page");}
+    if(page<count) {screen.items.push_back({screen.id+7,L"Next page",true,false});AddHelp(screen.help,L"Next page");}
+    return screen;
 }
 ScreenSnapshot TutorialWindowScreen(const std::vector<NativePane>& panes) {
     const NativePane* anchor=nullptr;
@@ -381,11 +526,7 @@ ScreenSnapshot OptionsScreen(const std::vector<NativePane>& panes) {
         const auto index=NumberSuffix(p.name,"txt_setting_gengo_");if(index<0||index>1)continue;
         // Original installed language images independently reviewed. Image19
         // literally reads Japanese plus a magenta simplified marker.
-        constexpr TitleLabel languages[]={{"txt_setting_gengo_10",L"日本語"},{"txt_setting_gengo_11",L"English"},
-            {"txt_setting_gengo_12",L"Français"},{"txt_setting_gengo_13",L"Italiano"},{"txt_setting_gengo_14",L"Deutsch"},
-            {"txt_setting_gengo_15",L"Español"},{"txt_setting_gengo_16",L"한국어"},{"txt_setting_gengo_19",L"日本語. 簡"},
-            {"txt_setting_gengo_20",L"繁體中文"}};
-        for(const auto& l:languages)if(p.texture==l.path){languageValues[index]=l.text;break;}
+        if(const auto* l=DisplayedLanguage(p))languageValues[index]=l->native;
     }
     if(native&&anchor->optionsTab==4) {
         std::array<const NativePane*,14> actions{};std::array<const NativePane*,3> headers{};
@@ -1107,6 +1248,93 @@ ScreenSnapshot BriefingScreen(const std::vector<NativePane>& panes,BriefingHpHis
     }
     return result;
 }
+std::wstring SummonName(const NativePane& picture) {
+    // A13_Summon_01_EN_US.ext.kslt image names.
+    constexpr TitleLabel labels[]={
+        {"fnt_sumn_name_L_ale",L"Alexander"},{"fnt_sumn_name_L_bah",L"Bahamut"},
+        {"fnt_sumn_name_L_ifr",L"Ifrit"},{"fnt_sumn_name_L_lev",L"Leviathan"},
+        {"fnt_sumn_name_L_odi",L"Odin"},{"fnt_sumn_name_L_ram",L"Ramuh"},
+        {"fnt_sumn_name_L_randam",L"Question marks"},{"fnt_sumn_name_L_siv",L"Shiva"}};
+    for(const auto& entry:labels)if(picture.texture==entry.path)return entry.text;
+    return L"Summon name unavailable";
+}
+template<class FindPane>
+void AddSummonEffects(ScreenSnapshot& screen,const std::string& panel,const FindPane& find) {
+    struct Effect {const char* heading;const char* texture;const char* title;const char* description;const wchar_t* label;};
+    constexpr Effect effects[]={
+        {"kouka_head_base_01/fnt_head_before","fnt_head_before","kouka_base_b/TextBox_kouka1_a",
+            "kouka_base_b/TextBox_kouka1_b",L"Pre-Summoning"},
+        {"kouka_head_base_02/fnt_head_after","fnt_head_after","kouka_base_b_02/TextBox_kouka1_a_02",
+            "kouka_base_b_02/TextBox_kouka1_b_02",L"Post-Summoning"}};
+    for(const auto& effect:effects)if(const auto* heading=find(panel+effect.heading);heading&&heading->texture==effect.texture) {
+        const auto* title=find(panel+effect.title);
+        const auto* description=find(panel+effect.description);
+        if((!title||CleanText(title->text).empty())&&(!description||CleanText(description->text).empty()))continue;
+        std::wstring text=effect.label;
+        if(title)AddHelp(text,CleanText(title->text));
+        if(description)AddHelp(text,CleanText(description->text));
+        screen.items.push_back({heading->pointer,text,true,false});
+        AddHelp(screen.help,text);
+    }
+}
+ScreenSnapshot FirstSummonScreen(const std::vector<NativePane>& panes) {
+    const NativePane* plate=nullptr,*ring=nullptr,*header=nullptr;
+    for(const auto& p:panes)if(p.alpha&&p.owner) {
+        if(p.path=="Null_A13_summon/Null_info1/info_base"&&p.texture=="plate_first")plate=&p;
+        if(p.path=="Null_smn_square/Null_smn_square_01/Null_ring_a_loop/summon_ring_a"&&p.texture=="ring_first_a")ring=&p;
+        if(p.path=="header/hdr_txt"&&p.texture=="hdr_txt_summon_sele")header=&p;
+    }
+    if(!plate&&(!ring||!header||header->context!=ring->context))return {};
+    const auto* anchor=plate?plate:ring;
+    ScreenSnapshot screen;screen.id=anchor->owner;screen.modal=true;
+    screen.title=plate?L"First summon":L"Summon Selection";
+    screen.initialSettleMs=plate?1400:450;
+    const auto add=[&](const NativePane& p,const std::wstring& words) {
+        if(words.empty())return;
+        screen.items.push_back({p.pointer,words,true,false});AddHelp(screen.help,words);
+    };
+    if(plate) {
+        const auto find=[&](const std::string& path)->const NativePane* {
+            for(const auto& p:panes)if(p.alpha==255&&p.owner==plate->owner&&p.root==plate->root&&
+                p.context==plate->context&&p.path==path)return &p;
+            return nullptr;
+        };
+        if(const auto* name=find("Null_A13_summon/text_back/TextBox_info");name&&!name->text.empty())add(*name,name->text);
+        else if(const auto* picture=find("Null_A13_summon/Null_info1/info_base/fnt_sumn_name_L"))add(*picture,SummonName(*picture));
+        for(const auto& p:panes)if(p.alpha&&p.context==plate->context&&p.path=="message_window/mes_win_a/fnt_mes"&&
+            p.text.rfind(L"You obtained ",0)==0) {add(p,p.text);break;}
+        if(const auto* description=find("Null_A13_summon/Null_info2/TextBox_summon_info"))add(*description,description->text);
+        AddSummonEffects(screen,"Null_A13_summon/Null_info2/",find);
+    } else {
+        for(const auto& p:panes)if(p.alpha&&p.context==ring->context&&p.path=="message_window/mes_win_a/fnt_mes"&&
+            p.text==L"Select a summonstone and be granted your first summon.") {add(p,p.text);break;}
+        // All unopened stones share the same anonymous art. A stone's hidden
+        // identity is never used to label choices before the reveal.
+        std::vector<const NativePane*> stones;
+        for(const auto& p:panes)if(p.alpha&&p.context==ring->context&&p.path==firstSummonStonePath&&p.texture=="summon_lock_none")
+            stones.push_back(&p);
+        if(!stones.empty())add(*ring,std::to_wstring(stones.size())+(stones.size()==1?L" summonstone":L" summonstones"));
+        if(stones.size()==7&&std::all_of(stones.begin(),stones.end(),[](auto p) {return p->firstSummonStone.has_value();})) {
+            std::sort(stones.begin(),stones.end(),[](auto a,auto b){return a->firstSummonStone->x<b->firstSummonStone->x;});
+            const auto* selected=*std::max_element(stones.begin(),stones.end(),[](auto a,auto b) {
+                return a->firstSummonStone->scale<b->firstSummonStone->scale;
+            });
+            const float full=selected->firstSummonStone->scale;
+            const bool settled=std::all_of(stones.begin(),stones.end(),[&](auto p) {
+                const auto scale=p->firstSummonStone->scale;
+                return p==selected||(scale>=full*0.73f&&scale<=full*0.77f);
+            })&&std::adjacent_find(stones.begin(),stones.end(),[](auto a,auto b) {
+                return a->firstSummonStone->x==b->firstSummonStone->x;
+            })==stones.end();
+            if(settled) {
+                for(size_t i=0;i<stones.size();++i)screen.items.push_back({stones[i]->pointer,
+                    L"Summonstone "+std::to_wstring(i+1)+L" of "+std::to_wstring(stones.size()),true,stones[i]==selected,false,false,true});
+                AddHelp(screen.help,L"Left or right to choose a summonstone");
+            }
+        }
+    }
+    return WithControls(panes,std::move(screen),true);
+}
 ScreenSnapshot SummonScreen(const std::vector<NativePane>& panes) {
     const NativePane* header=nullptr;
     for(const auto& p:panes)if(p.alpha&&p.path=="header/hdr_txt"&&
@@ -1127,17 +1355,9 @@ ScreenSnapshot SummonScreen(const std::vector<NativePane>& panes) {
         result.items.push_back({result.id,L"Summon selection unavailable",true,true});
         result.help=L"Summon explanation unavailable";return result;
     }
-    // A13_Summon_01_EN_US.ext.kslt image names and section labels.
-    constexpr TitleLabel labels[]={
-        {"fnt_sumn_name_L_ale",L"Alexander"},{"fnt_sumn_name_L_bah",L"Bahamut"},
-        {"fnt_sumn_name_L_ifr",L"Ifrit"},{"fnt_sumn_name_L_lev",L"Leviathan"},
-        {"fnt_sumn_name_L_odi",L"Odin"},{"fnt_sumn_name_L_ram",L"Ramuh"},
-        {"fnt_sumn_name_L_randam",L"Question marks"},{"fnt_sumn_name_L_siv",L"Shiva"}};
-    std::wstring label=L"Summon name unavailable";
-    for(const auto& entry:labels)if(name->texture==entry.path){label=entry.text;break;}
     result.id=owner;
-    result.items.push_back({name->pointer,label,true,true});
-    auto find=[&](const char* path)->const NativePane* {
+    result.items.push_back({name->pointer,SummonName(*name),true,true});
+    auto find=[&](const std::string& path)->const NativePane* {
         const NativePane* found=nullptr;
         for(const auto& p:panes)if(p.alpha==255&&(p.owner?p.owner:p.root)==result.id&&p.path==path&&
             (!found||p.lastSeen>found->lastSeen))found=&p;
@@ -1146,20 +1366,7 @@ ScreenSnapshot SummonScreen(const std::vector<NativePane>& panes) {
     if(const auto* p=find("Null_A13_summon_01/Null_info1/info_base/TextBox_summon_info");p&&!p->text.empty()) {
         result.items.push_back({p->pointer,p->text,true,false});AddHelp(result.help,p->text);
     }
-    struct Effect {const char* heading;const char* texture;const char* title;const char* description;const wchar_t* label;};
-    constexpr Effect effects[]={
-        {"Null_A13_summon_01/Null_info2/kouka_head_base_01/fnt_head_before","fnt_head_before",
-            "Null_A13_summon_01/Null_info2/kouka_base_b/TextBox_kouka1_a",
-            "Null_A13_summon_01/Null_info2/kouka_base_b/TextBox_kouka1_b",L"Pre-Summoning"},
-        {"Null_A13_summon_01/Null_info2/kouka_head_base_02/fnt_head_after","fnt_head_after",
-            "Null_A13_summon_01/Null_info2/kouka_base_b_02/TextBox_kouka1_a_02",
-            "Null_A13_summon_01/Null_info2/kouka_base_b_02/TextBox_kouka1_b_02",L"Post-Summoning"}};
-    for(const auto& effect:effects)if(const auto* heading=find(effect.heading);heading&&heading->texture==effect.texture) {
-        const auto* title=find(effect.title);const auto* description=find(effect.description);
-        if((!title||CleanText(title->text).empty())&&(!description||CleanText(description->text).empty()))continue;
-        std::wstring text=effect.label;if(title)AddHelp(text,CleanText(title->text));if(description)AddHelp(text,CleanText(description->text));
-        result.items.push_back({heading->pointer,text,true,false});AddHelp(result.help,text);
-    }
+    AddSummonEffects(result,"Null_A13_summon_01/Null_info2/",find);
     for(const auto& p:panes)if(p.alpha&&p.path=="message_window/mes_win_a/fnt_mes"&&!p.text.empty()) {AddHelp(result.help,p.text);break;}
     return result;
 }
@@ -1780,8 +1987,14 @@ ScreenSnapshot BattleScreen(const std::vector<NativePane>& panes) {
 static ScreenSnapshot MapScreen(const std::vector<NativePane>& panes,NativePresentation presentation,
     const NativeDialogReceipt& dialog,BriefingHpHistory* briefingHp) {
     ScreenSnapshot result;
-    auto commonDialog=CommonDialogScreen(panes,dialog);if(commonDialog.id)return commonDialog;
+    auto commonDialog=CommonDialogScreen(panes,dialog);
+    if(commonDialog.id) {
+        ReadFirstRunSaveNotice(panes,dialog,commonDialog);
+        return commonDialog;
+    }
+    auto firstRun=FirstRunSetupScreen(panes);if(firstRun.id)return firstRun;
     if(std::any_of(panes.begin(),panes.end(),TutorialWindowPane))return TutorialWindowScreen(panes);
+    auto playerNameIntro=FirstRunPlayerNameScreen(panes);if(playerNameIntro.id)return playerNameIntro;
     auto missingTutorial=MissingTutorialWindow(panes);if(missingTutorial.id)return missingTutorial;
     if(std::any_of(panes.begin(),panes.end(),MoveListPane))return WithControls(panes,MoveListScreen(panes),true);
     auto missions=MissionsScreen(panes);if(missions.id)return WithControls(panes,std::move(missions),true);
@@ -1816,6 +2029,7 @@ static ScreenSnapshot MapScreen(const std::vector<NativePane>& panes,NativePrese
     auto choices=RuleChoicesScreen(panes);if(choices.id)return WithControls(panes,std::move(choices),true);
     auto trials=GauntletTrials(panes);if(trials.id)return WithControls(panes,std::move(trials));
     auto stage=StageScreen(panes);if(stage.id)return WithControls(panes,std::move(stage));
+    auto firstSummon=FirstSummonScreen(panes);if(firstSummon.id)return firstSummon;
     auto summon=SummonScreen(panes);if(summon.id)return WithControls(panes,std::move(summon));
     auto briefing=BriefingScreen(panes,briefingHp);if(briefing.id)return WithControls(panes,std::move(briefing),true);
     if(std::any_of(panes.begin(),panes.end(),[](const auto& pane){return pane.alpha&&!pane.text.empty()&&StartsWith(pane.path,"Null_option/");}))return WithControls(panes,OptionsScreen(panes));
