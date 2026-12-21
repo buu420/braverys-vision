@@ -8,6 +8,9 @@
 #include "illustration.h"
 #include "core_gauge.h"
 #include "briefing_paths.h"
+#include "cue_options_overlay.h"
+#include <d3d11.h>
+#include <intrin.h>
 #include <MinHook.h>
 #include <xinput.h>
 #include <mutex>
@@ -475,16 +478,27 @@ static WORD CueDirections() {
     return buttons;
 }
 
+HWND ForegroundGameWindow() {
+    const auto window=GetForegroundWindow();
+    DWORD process=0;
+    if(!window||!GetWindowThreadProcessId(window,&process)||process!=GetCurrentProcessId()||IsIconic(window))return nullptr;
+    wchar_t name[32]{};
+    return GetClassNameW(window,name,_countof(name))&&wcscmp(name,L"Decade")==0?window:nullptr;
+}
+
 static void OptionsIdle(void* object) {
     try {
         const auto mode=reinterpret_cast<std::uintptr_t>(object);
         const auto owner=ActiveOptionsLayout(mode);
         const auto tab=Read<int>(mode+0xAC,-1);
         const auto boundary=tab==0?OptionsBoundary::First:tab==9?OptionsBoundary::Last:OptionsBoundary::Neither;
-        DWORD foreground=0;
-        GetWindowThreadProcessId(GetForegroundWindow(),&foreground);
-        if(owner&&boundary!=OptionsBoundary::Neither&&foreground==GetCurrentProcessId()&&
-            Read<std::uint8_t>(mode+0x296)!=0&&Read<std::uint8_t>(mode+0x29F)!=0) {
+        if(owner&&boundary!=OptionsBoundary::Neither&&!ForegroundGameWindow()) {
+            // Leave the current row intact while away. Do not read controls or
+            // change settings. The native update still closes a departing menu.
+            std::lock_guard<std::mutex> lock(cueOptionsMutex);
+            if(cueOptionsMenu.Owner()==owner)cueDirectionsHeld=0xffff;
+        }else if(owner&&boundary!=OptionsBoundary::Neither&&
+                 Read<std::uint8_t>(mode+0x296)!=0&&Read<std::uint8_t>(mode+0x29F)!=0) {
             using GetPad=std::uintptr_t(*)(unsigned);
             using PadKey=bool(*)(std::uintptr_t,int);
             const auto pad=reinterpret_cast<GetPad>(image+0xD82230)(0);
@@ -1901,6 +1915,47 @@ static void SamplerOverrideApply(void* device,int stage) {
 static bool Match(std::uintptr_t rva,const char* bytes,size_t count) {
     std::vector<char> live(count);return SafeCopy(image+rva,live.data(),count)&&memcmp(live.data(),bytes,count)==0;
 }
+// In build 4740933 the render thread drains deferred releases here after
+// waiting for the frame, immediately before the device flush and Present.
+// Never hold a buffer across a frame or a change of display mode.
+static UpdateFunction originalDrain=nullptr;
+static void DrainBeforePresent(void* renderer) {
+    originalDrain(renderer);
+    if(reinterpret_cast<std::uintptr_t>(_ReturnAddress())!=image+0xDECEF3)return;
+    static bool reported=false;
+    if(!CueOverlayVisible()){reported=false;return;}
+    const auto ctx=reinterpret_cast<std::uintptr_t>(renderer);
+    if(ctx!=Read<std::uintptr_t>(image+0x42184A0)||Read<unsigned char>(ctx+0x2F20,1)!=0)return;
+    const auto guard=Read<std::uintptr_t>(ctx+0x30);
+    auto lock=guard?reinterpret_cast<CRITICAL_SECTION*>(guard+0x10):nullptr;
+    if(lock&&!TryEnterCriticalSection(lock))return;
+    auto chain=Read<IDXGISwapChain*>(ctx+0x2FB0);
+    auto deviceContext=Read<ID3D11DeviceContext*>(ctx+0x10);
+    ID3D11Texture2D* buffer=nullptr;
+    bool drawn=false;
+    if(chain&&deviceContext&&SUCCEEDED(chain->GetBuffer(0,IID_PPV_ARGS(&buffer)))&&buffer) {
+        drawn=DrawCueOverlay(deviceContext,buffer);
+        buffer->Release();
+    }
+    if(lock)LeaveCriticalSection(lock);
+    if(!reported){
+        QueueLog(drawn?L"OPTIONS_OVERLAY in game frame":L"OPTIONS_OVERLAY unavailable on this buffer");
+        reported=true;
+    }
+}
+
+static void InstallCueOverlay() {
+    auto address=reinterpret_cast<void*>(image+0xDEB280);
+    if(!IsExecutableCode(image+0xDEB280)||
+       !Match(0xDEB280,"\x40\x57\x48\x83\xEC\x20\x48\x8B\xF9\x48\x8B\x89\x68\x30\x00\x00",16)||
+       !Match(0xDECEEE,"\xE8\x8D\xE3\xFF\xFF\x48\x85\xED",8)||
+       !Match(0xDECF3D,"\x48\x8B\x8F\xB0\x2F\x00\x00\x8B\x97\x8C\x2F\x00\x00\x45\x33\xC0\x48\x8B\x01\xFF\x50\x40",22)||
+       MH_CreateHook(address,reinterpret_cast<void*>(DrainBeforePresent),reinterpret_cast<void**>(&originalDrain))!=MH_OK||
+       MH_EnableHook(address)!=MH_OK){
+        Log(L"OPTIONS_OVERLAY unavailable; spoken controls remain enabled");
+    }
+}
+
 bool InstallEngineHooks() {
     image=reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     const char first[]={0x48,static_cast<char>(0x89),0x5c,0x24,0x20,0x55,0x57,0x41,0x56};
@@ -1980,6 +2035,7 @@ bool InstallEngineHooks() {
     }
     status=MH_EnableHook(MH_ALL_HOOKS);
     if(status!=MH_OK){Log(L"UI hook enable failed: "+Utf8ToWide(MH_StatusToString(status)));MH_Uninitialize();return false;}
+    InstallCueOverlay();
     Log(L"SAMPLER_TRACKING: override observer installed; pre-install device history is unknown");
     Log(L"ENGINE_READY: TextBox post-visibility draw, picture draw, rendered glyph, opening-mode, displayed stage-info, completed UI-frame, Missions/Options/Tutorial/common-dialog focus, displayed HUD/skill, applied Core gauge and sampler override hooks active");return true;
 }

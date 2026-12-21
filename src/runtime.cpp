@@ -4,7 +4,7 @@
 #include "reader_commands.h"
 #include "beacon_audio.h"
 #include "climb_audio.h"
-#include "cue_options_window.h"
+#include "cue_options_overlay.h"
 #include <algorithm>
 #include <objbase.h>
 namespace a11y {
@@ -23,7 +23,7 @@ DWORD WINAPI RuntimeMain(void*) {
         wchar_t imagePath[32768]{};GetModuleFileNameW(nullptr,imagePath,_countof(imagePath));
         if(_wcsicmp(std::filesystem::path(imagePath).filename().c_str(),L"dffnt.exe")!=0)return 0;
         auto dir=GameDirectory();OpenLog();
-        Log(L"Bravery's Vision 0.1.1 Beta startup; process="+std::to_wstring(GetCurrentProcessId()));
+        Log(L"Bravery's Vision 0.1.2 Beta startup; process="+std::to_wstring(GetCurrentProcessId()));
         if(!ExecutableMatches(dir/L"dffnt.exe","22a01b595b550e54cc04566f28e2e616a32d26e4590335bda039bb3342cd02f4"))throw std::runtime_error("Unsupported game executable. Hooks were not installed.");
         if(!ExecutableMatches(dir/L"Accessibility/prism.dll","3b02d1d9b2d44066604be1a6acf751c8c3c7f109c19035646aab21542083b02f"))throw std::runtime_error("The expected x64 Prism DLL is missing or differs from the supplied version.");
         com=SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
@@ -136,7 +136,8 @@ DWORD WINAPI RuntimeMain(void*) {
             }
         };
         Reader reader;BriefingHpHistory briefingHp;bool oldReaderKey=false;ULONGLONG lastDump=0,lastRead=0;std::uintptr_t lastScreen=0;
-        CueOptionsWindow optionsWindow;
+        HWND optionsGame=nullptr;
+        bool optionsAway=false;
         bool illustrationOverrideHandled=false;
         auto revokePendingIllustrationSpeech=[&](){
             if(!illustrationOverrideHandled&&TutorialIllustrationOverrideObserved()) {
@@ -149,22 +150,25 @@ DWORD WINAPI RuntimeMain(void*) {
             for(int pending=0;pending<16&&PeekMessageW(&message,nullptr,0,0,PM_REMOVE);++pending)
                 DispatchMessageW(&message);
             FlushQueuedLogs();
-            const auto foregroundWindow=GetForegroundWindow();
-            DWORD foreground=0;GetWindowThreadProcessId(foregroundWindow,&foreground);
-            if(foreground!=GetCurrentProcessId()){
-                optionsWindow.Hide();
+            const auto foregroundWindow=ForegroundGameWindow();
+            if(!foregroundWindow){
+                HideCueOverlay();
+                if(optionsGame&&!optionsAway){
+                    Log(IsIconic(optionsGame)?L"OPTIONS_WINDOW minimized":L"OPTIONS_WINDOW lost focus");
+                    optionsAway=true;
+                }
                 const auto now=GetTickCount64();applyBeacon(now,false);applyClimb(std::nullopt,now,false);oldReaderKey=false;lastRead=0;continue;
             }
+            if(optionsAway){Log(L"OPTIONS_WINDOW focus restored");optionsAway=false;}
             auto now=GetTickCount64();
             auto cueFrame=TakeCueOptionsFrame();
             std::wstring volumeNotice;
             for(const auto& change:cueFrame.changes)changeVolume(change,volumeNotice);
             auto readScreen=[&](const NativeUiFrame& frame) {
                 auto screen=BuildScreen(frame.panes,CurrentPresentation(),frame.dialog,&briefingHp);
-                const bool cueOptions=screen.optionsTab>=0&&cueFrame.owner==screen.id;
-                const auto hint=screen.optionsTab==0?L"Previous tab opens Accessibility":
-                    screen.optionsTab==9?L"Next tab opens Accessibility":nullptr;
-                optionsWindow.Update(foregroundWindow,cueOptions?cueFrame.row:-1,volumes,hint);
+                optionsGame=screen.optionsTab>=0?foregroundWindow:nullptr;
+                const bool cueOptions=(screen.optionsTab==0||screen.optionsTab==9)&&cueFrame.owner&&cueFrame.owner==screen.id;
+                SetCueOverlay(screen.optionsTab,cueOptions?cueFrame.row:-1,volumes);
                 if(cueOptions)return CueOptionsScreen(cueFrame,volumes);
                 return screen;
             };

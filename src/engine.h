@@ -5,6 +5,7 @@
 #include <vector>
 namespace a11y {
 bool InstallEngineHooks();
+HWND ForegroundGameWindow();
 NativeUiFrame VisibleFrame();
 bool TutorialIllustrationOverrideObserved();
 NativePresentation CurrentPresentation();

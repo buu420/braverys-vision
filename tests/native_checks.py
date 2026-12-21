@@ -7,6 +7,12 @@ import sys, uuid
 dllpath=Path(sys.argv[1]).resolve()
 pe=pefile.PE(str(dllpath))
 assert pe.FILE_HEADER.Machine==0x8664,'Proxy must be AMD64'
+imports={fn.name.decode() for dll in pe.DIRECTORY_ENTRY_IMPORT
+         if dll.dll.lower()==b'user32.dll' for fn in dll.imports if fn.name}
+window_calls={'CreateWindowExW','CreateWindowExA','ShowWindow','ShowWindowAsync',
+              'SetWindowPos','SetForegroundWindow','SetActiveWindow','SetFocus'}
+assert not imports & window_calls, f'Options must stay in the game frame: {sorted(imports & window_calls)}'
+print('Reader has no direct window creation, activation, visibility or positioning calls')
 expected={'DirectInput8Create','DllCanUnloadNow','DllGetClassObject','DllRegisterServer','DllUnregisterServer','GetdfDIJoystick'}
 exports={e.name.decode():e.ordinal for e in pe.DIRECTORY_ENTRY_EXPORT.symbols if e.name}
 assert set(exports)==expected, f'System DirectInput exports missing: {expected-set(exports)}'
